@@ -133,8 +133,9 @@ jobs:
         run: |
           set OUT=%TBUILD%\%REPO_NAME%\out\Debug
           mkdir artifact
-          move %OUT%\Telegram.exe artifact/
-          copy %TBUILD%\%REPO_NAME%\opengram\telegram.tdesktop-endpoints artifact/
+          move "%OUT%\Telegram.exe" artifact\
+          copy "%TBUILD%\%REPO_NAME%\opengram\telegram.tdesktop-endpoints" artifact\
+          dir artifact
 
       - uses: actions/upload-artifact@v7
         name: Upload artifact.
