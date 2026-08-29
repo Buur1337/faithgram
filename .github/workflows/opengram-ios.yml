@@ -1,0 +1,199 @@
+name: Opengram iOS client (.ipa)
+
+# Собирает .ipa Telegram-iOS, прошитый на приватный сервер Opengram.
+# Тег release-11.13 выбран потому, что в нём currentLayer() == 206 — ровно тот
+# layer, который сериализует сервер (11.13.1 уже 207, master 228).
+#
+# Подпись фальшивая (build-system/fake-codesigning, тем же способом Telegram
+# проверяет воспроизводимость своих сборок): ipa ставится через Sideloadly /
+# AltStore / TrollStore, которые переподписывают Payload сами.
+on:
+  workflow_dispatch:
+    inputs:
+      ios_tag:
+        description: 'Тег Telegram-iOS (layer 206 = release-11.13)'
+        default: 'release-11.13'
+      expect_layer:
+        description: 'Уронить сборку, если layer в чекауте другой'
+        default: '206'
+      build_number:
+        description: 'Номер сборки'
+        default: '1'
+  push:
+    branches:
+      - opengram-ios
+
+jobs:
+  ios:
+    name: Telegram.ipa (arm64, release)
+    runs-on: macos-15
+    # Bazel собирает проект часами; кэш пишется даже при падении, поэтому
+    # повторный запуск продолжает с того места, где предыдущий не успел.
+    timeout-minutes: 350
+
+    env:
+      IOS_TAG: ${{ github.event.inputs.ios_tag || 'release-11.13' }}
+      EXPECT_LAYER: ${{ github.event.inputs.expect_layer || '206' }}
+      BUILD_NUMBER: ${{ github.event.inputs.build_number || '1' }}
+      # Сервер Opengram api_id не проверяет (RpcErrors.ApiIdInvalid нигде не
+      # выбрасывается), так что подойдут любые значения.
+      API_ID: '17349'
+      API_HASH: '344583e45741c457fe1862106095a5eb'
+      # bundle_id и team_id обязаны совпадать с профилями в fake-codesigning,
+      # иначе Make.py не найдёт provisioning profile и упадёт.
+      BUNDLE_ID: 'ph.telegra.Telegraph'
+      TEAM_ID: 'C67CF9S4VU'
+      BAZEL_CACHE_DIR: /Users/runner/bazel-cache
+
+    steps:
+      - name: Clone patches.
+        uses: actions/checkout@v7
+        with:
+          path: faithgram
+
+      - name: Free up runner disk space.
+        run: |
+          df -h /
+          # Каждый неиспользуемый Xcode — это десятки гигабайт, а сборке
+          # Telegram-iOS нужно порядка 25 ГБ под bazel-out и кэш.
+          ls /Applications | grep -i xcode || true
+          KEEP="$(ls -d /Applications/Xcode_16.2.app 2>/dev/null || true)"
+          if [ -z "$KEEP" ]; then
+            KEEP="$(ls -d /Applications/Xcode_16.*.app 2>/dev/null | sort -V | head -1 || true)"
+          fi
+          if [ -z "$KEEP" ]; then KEEP=/Applications/Xcode.app; fi
+          echo "оставляем $KEEP"
+          for app in /Applications/Xcode*.app; do
+            if [ "$app" != "$KEEP" ]; then sudo rm -rf "$app"; fi
+          done
+          sudo rm -rf ~/Library/Developer/CoreSimulator/Caches
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes
+          sudo rm -rf /Users/runner/Library/Android /Users/runner/.rustup /opt/google
+          sudo xcode-select -s "$KEEP"
+          echo "XCODE_APP=$KEEP" >> $GITHUB_ENV
+          xcodebuild -version
+          df -h /
+
+      - name: Clone Telegram-iOS.
+        run: |
+          git clone --depth 1 --branch "$IOS_TAG" --recurse-submodules --shallow-submodules \
+            https://github.com/TelegramMessenger/Telegram-iOS.git telegram-ios
+          cd telegram-ios
+          git log --oneline -1
+          du -sh .
+
+      - name: Patch sources for Opengram.
+        run: |
+          python3 faithgram/opengram/ios-patch.py \
+            --root telegram-ios \
+            --key faithgram/opengram/opengram-rsa-public.pem \
+            --expect-layer "$EXPECT_LAYER"
+
+      - name: Write build configuration.
+        run: |
+          python3 - <<'PY'
+          import json, os
+          config = {
+              'bundle_id': os.environ['BUNDLE_ID'],
+              'api_id': os.environ['API_ID'],
+              'api_hash': os.environ['API_HASH'],
+              'team_id': os.environ['TEAM_ID'],
+              'app_center_id': '0',
+              'is_internal_build': 'false',
+              'is_appstore_build': 'true',
+              'appstore_id': '686449807',
+              'app_specific_url_scheme': 'tg',
+              'premium_iap_product_id': '',
+              'enable_siri': True,
+              'enable_icloud': True,
+          }
+          with open('telegram-ios/opengram-configuration.json', 'w') as file:
+              json.dump(config, file, indent=4)
+          print(json.dumps(config, indent=4))
+          PY
+
+      - name: Import fake codesigning certificates.
+        working-directory: telegram-ios
+        run: python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+
+      - name: Restore bazel cache.
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.BAZEL_CACHE_DIR }}
+          key: macos-bazel-${{ env.IOS_TAG }}-${{ hashFiles('faithgram/opengram/ios-patch.py') }}
+          restore-keys: |
+            macos-bazel-${{ env.IOS_TAG }}-
+            macos-bazel-
+
+      - name: Build.
+        working-directory: telegram-ios
+        run: |
+          mkdir -p "$BAZEL_CACHE_DIR" "$GITHUB_WORKSPACE/artifact"
+          python3 build-system/Make/Make.py \
+            --cacheDir="$BAZEL_CACHE_DIR" \
+            build \
+            --configurationPath=opengram-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --buildNumber="$BUILD_NUMBER" \
+            --configuration=release_arm64 \
+            --overrideXcodeVersion \
+            --outputBuildArtifactsPath="$GITHUB_WORKSPACE/artifact"
+
+      - name: Trim bazel cache.
+        if: always()
+        run: |
+          # Кэш GitHub Actions — 10 ГБ на репозиторий. Content-addressed
+          # каталог bazel можно резать без последствий: чего нет, то соберётся.
+          python3 - <<'PY'
+          import os
+          root = os.environ['BAZEL_CACHE_DIR']
+          if not os.path.isdir(root):
+              raise SystemExit(0)
+          files = []
+          total = 0
+          for base, _, names in os.walk(root):
+              for name in names:
+                  path = os.path.join(base, name)
+                  try:
+                      info = os.stat(path)
+                  except OSError:
+                      continue
+                  files.append((info.st_atime, info.st_size, path))
+                  total += info.st_size
+          limit = 7 * 1024 ** 3
+          print('кэш: {:.1f} ГБ в {} файлах'.format(total / 1024 ** 3, len(files)))
+          files.sort()
+          while total > limit and files:
+              _, size, path = files.pop(0)
+              try:
+                  os.remove(path)
+                  total -= size
+              except OSError:
+                  pass
+          print('после чистки: {:.1f} ГБ'.format(total / 1024 ** 3))
+          PY
+
+      - name: Save bazel cache.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.BAZEL_CACHE_DIR }}
+          key: macos-bazel-${{ env.IOS_TAG }}-${{ hashFiles('faithgram/opengram/ios-patch.py') }}
+
+      - name: Inspect artifact.
+        run: |
+          cd artifact
+          ls -la
+          unzip -l Telegram.ipa | head -20
+          unzip -l Telegram.ipa | grep -c "Payload/Telegram.app/" || true
+          mv Telegram.ipa "Opengram-Telegram-iOS-${IOS_TAG}-layer${EXPECT_LAYER}.ipa"
+          cp "$GITHUB_WORKSPACE/faithgram/opengram/opengram-rsa-public.pem" .
+          ls -la
+
+      - uses: actions/upload-artifact@v7
+        name: Upload artifact.
+        if: always()
+        with:
+          name: Opengram-Telegram-iOS
+          path: artifact/
+          retention-days: 30
