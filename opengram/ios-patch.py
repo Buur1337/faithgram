@@ -14,6 +14,7 @@
 import argparse
 import os
 import re
+import shutil
 import sys
 
 HOST = 'telegram.smp.lat'
@@ -25,6 +26,10 @@ NETWORK_SWIFT = 'submodules/TelegramCore/Sources/Network/Network.swift'
 AUTH_SERVICE = 'submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m'
 SERIALIZATION = 'submodules/TelegramCore/Sources/State/Serialization.swift'
 BAZEL_LOCATION = 'build-system/Make/BazelLocation.py'
+FAKE_SIGNING = 'build-system/fake-codesigning'
+# Профили, которые Telegram/BUILD требует через @build_configuration//provisioning.
+NEEDED_PROFILES = ('BroadcastUpload', 'Intents', 'NotificationContent',
+                   'NotificationService', 'Share', 'Telegram', 'Widget')
 MARK = 'Opengram:'
 
 
@@ -189,6 +194,33 @@ def patch_bazel_location(root):
         fail('в {} осталась затеняющая распаковка cache_cas_name'.format(BAZEL_LOCATION))
 
 
+def fix_fake_codesigning(root):
+    # В 11.13 BroadcastUpload.mobileprovision лежит в корне fake-codesigning, а
+    # copy_profiles_from_directory() читает только подкаталог profiles/ — из-за
+    # этого анализ bazel падает на //Telegram:BroadcastUploadExtension. Профиль
+    # валиден для нашей пары team_id/bundle_id, его достаточно положить рядом с
+    # остальными.
+    base = os.path.join(root, FAKE_SIGNING)
+    profiles = os.path.join(base, 'profiles')
+    if not os.path.isdir(profiles):
+        fail('нет каталога {}/profiles'.format(FAKE_SIGNING))
+
+    for name in NEEDED_PROFILES:
+        target = os.path.join(profiles, name + '.mobileprovision')
+        if os.path.isfile(target):
+            continue
+        source = os.path.join(base, name + '.mobileprovision')
+        if not os.path.isfile(source):
+            fail('нет профиля {}.mobileprovision ни в profiles/, ни в корне {}'.format(name, FAKE_SIGNING))
+        shutil.copyfile(source, target)
+        print('профиль {}.mobileprovision скопирован в profiles/'.format(name))
+
+    missing = [name for name in NEEDED_PROFILES
+               if not os.path.isfile(os.path.join(profiles, name + '.mobileprovision'))]
+    if missing:
+        fail('в {}/profiles не хватает профилей: {}'.format(FAKE_SIGNING, ', '.join(missing)))
+
+
 def check_layer(root, expected):
     text = read(os.path.join(root, SERIALIZATION))
     found = re.search(r'currentLayer\(\)[^{]*\{\s*return\s+(\d+)', text)
@@ -215,4 +247,5 @@ if __name__ == '__main__':
     patch_network(args.root)
     patch_keys(args.root, args.key)
     patch_bazel_location(args.root)
+    fix_fake_codesigning(args.root)
     print('готово: клиент ходит только на {} ({})'.format(HOST, IP))

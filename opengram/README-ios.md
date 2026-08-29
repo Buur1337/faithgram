@@ -51,12 +51,21 @@ RSA-ключу.
 `149.154.*` либо ключи Telegram, — лучше уронить CI, чем собрать клиент,
 который пойдёт на настоящие серверы.
 
+Ещё два обхода апстримных багов 11.13, без них сборка не стартует:
+
 `build-system/Make/BazelLocation.py`
-- обход апстримного бага 11.13: в `locate_bazel()` строка
+- в `locate_bazel()` строка
   `(cache_cas_id, cache_cas_name) = cache_cas_name(...)` делает имя функции
   локальной переменной, поэтому любой запуск с `--cacheDir` падает с
   `UnboundLocalError` ещё до вызова bazel. Цель распаковки переименована в
   `cache_cas_file`.
+
+`build-system/fake-codesigning/profiles/`
+- `BroadcastUpload.mobileprovision` лежит в корне `fake-codesigning`, а
+  `copy_profiles_from_directory()` смотрит только в `profiles/`, поэтому анализ
+  bazel падал на `//Telegram:BroadcastUploadExtension`. Скрипт копирует профиль
+  на место и проверяет, что все семь профилей, которые требует `Telegram/BUILD`,
+  действительно есть.
 
 ## Сборка
 
