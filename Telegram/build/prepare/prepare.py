@@ -514,11 +514,15 @@ mac:
 """, 'ThirdParty')
 
 if not mac or 'build-stackwalk' in options:
+    # gyp из 5.16.2 (618958fdbe, июль 2024) знает Visual Studio только до 2022
+    # и на раннере с VS 18 падает в breakpad с "Could not locate Visual Studio
+    # installation". Берём тот же коммит, что и dev: b5ef901cf1 добавил VS 2026,
+    # 5e2425c47b вернул toolset v143.
     stage('gyp', """
 win:
     git clone https://github.com/desktop-app/gyp.git
     cd gyp
-    git checkout 618958fdbe
+    git checkout 5e2425c47b
 mac:
     python3 -m pip install \\
         --ignore-installed \\
