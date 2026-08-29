@@ -123,15 +123,23 @@ jobs:
           Write-Host ("свободно до очистки: {0:N1} ГБ" -f (FreeGb))
           $targets = @(
             'C:\Android',
-            'C:\hostedtoolcache',
+            'C:\Program Files (x86)\Android',
             'C:\Miniconda',
             'C:\Julia',
             'C:\Program Files\MongoDB',
             'C:\Program Files\PostgreSQL',
             'C:\Program Files\MySQL',
+            'C:\Program Files\Microsoft SQL Server',
             'C:\Program Files\Microsoft SDKs\Azure',
-            'C:\Program Files (x86)\Android'
+            'C:\Program Files\R',
+            'C:\Program Files\Docker'
           )
+          # В hostedtoolcache лежит python из PATH: прогон #4 снёс каталог
+          # целиком и configure.bat упал с "Python was not found" (алиас из
+          # Microsoft Store). Поэтому чистим всё, кроме Python.
+          $targets += Get-ChildItem 'C:\hostedtoolcache\windows' -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -ne 'Python' } |
+            ForEach-Object { $_.FullName }
           foreach ($t in $targets) {
             if (Test-Path $t) {
               $before = FreeGb
@@ -140,6 +148,11 @@ jobs:
             }
           }
           Write-Host ("свободно после очистки: {0:N1} ГБ" -f (FreeGb))
+
+          # Падать здесь дешевле, чем через 25 минут на configure.
+          Write-Host ("python: " + (Get-Command python -ErrorAction SilentlyContinue).Source)
+          python --version
+          if ($LASTEXITCODE -ne 0) { throw "python не работает после очистки" }
 
       # Debug-конфигурация — тот же путь, которым собирает CI самого tdesktop
       # (win.bat вызван с skip-release, значит Release-варианты библиотек
