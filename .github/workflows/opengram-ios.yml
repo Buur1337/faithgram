@@ -120,7 +120,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.BAZEL_CACHE_DIR }}
-          key: macos-bazel-${{ env.IOS_TAG }}-${{ hashFiles('faithgram/opengram/ios-patch.py') }}
+          # Ключ с run_id: запись в GitHub-кэш неизменяема, поэтому повторный
+          # прогон с тем же ключом не сохранил бы ничего ("another job may be
+          # creating this cache"). Восстанавливаемся по префиксу — берётся
+          # самая свежая запись, так что сборка продолжается с прошлого места.
+          key: macos-bazel-${{ env.IOS_TAG }}-${{ github.run_id }}
           restore-keys: |
             macos-bazel-${{ env.IOS_TAG }}-
             macos-bazel-
@@ -178,7 +182,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.BAZEL_CACHE_DIR }}
-          key: macos-bazel-${{ env.IOS_TAG }}-${{ hashFiles('faithgram/opengram/ios-patch.py') }}
+          key: macos-bazel-${{ env.IOS_TAG }}-${{ github.run_id }}
 
       - name: Inspect artifact.
         run: |

@@ -24,6 +24,7 @@ ENDPOINTS = {1: [20443], 2: [20543, 20643, 20644]}
 NETWORK_SWIFT = 'submodules/TelegramCore/Sources/Network/Network.swift'
 AUTH_SERVICE = 'submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m'
 SERIALIZATION = 'submodules/TelegramCore/Sources/State/Serialization.swift'
+BAZEL_LOCATION = 'build-system/Make/BazelLocation.py'
 MARK = 'Opengram:'
 
 
@@ -158,6 +159,36 @@ def patch_keys(root, key_path):
         fail('в {} должно остаться ровно два ключа (test + production)'.format(AUTH_SERVICE))
 
 
+def patch_bazel_location(root):
+    # Апстримный баг в release-11.13: в locate_bazel() распаковка
+    # "(cache_cas_id, cache_cas_name) = cache_cas_name(...)" делает имя функции
+    # локальной переменной, поэтому любой запуск с --cacheDir падает с
+    # UnboundLocalError ещё до вызова bazel. Переименовываем цель распаковки.
+    path = os.path.join(root, BAZEL_LOCATION)
+    text = read(path)
+
+    pattern = re.compile(
+        r'\(cache_cas_id, cache_cas_name\) = cache_cas_name\((.*?)\)\n'
+        r'(\s*)cached_path = \'\{\}/cas/\{\}/\{\}\'\.format\(resolved_cache_path, cache_cas_id, cache_cas_name\)')
+    text, count = pattern.subn(
+        lambda m: '(cache_cas_id, cache_cas_file) = cache_cas_name({})\n{}'
+                  'cached_path = \'{{}}/cas/{{}}/{{}}\'.format('
+                  'resolved_cache_path, cache_cas_id, cache_cas_file)'.format(m.group(1), m.group(2)),
+        text)
+    if count == 0:
+        if 'cache_cas_file' in text:
+            print('{} уже пропатчен'.format(BAZEL_LOCATION))
+            return
+        fail('в {} не найдена распаковка cache_cas_name — исходники изменились'.format(BAZEL_LOCATION))
+
+    write(path, text)
+    print('пропатчен {} (обход UnboundLocalError в locate_bazel)'.format(BAZEL_LOCATION))
+
+    text = read(path)
+    if 'cache_cas_name) = cache_cas_name(' in text:
+        fail('в {} осталась затеняющая распаковка cache_cas_name'.format(BAZEL_LOCATION))
+
+
 def check_layer(root, expected):
     text = read(os.path.join(root, SERIALIZATION))
     found = re.search(r'currentLayer\(\)[^{]*\{\s*return\s+(\d+)', text)
@@ -183,4 +214,5 @@ if __name__ == '__main__':
     check_layer(args.root, args.expect_layer)
     patch_network(args.root)
     patch_keys(args.root, args.key)
+    patch_bazel_location(args.root)
     print('готово: клиент ходит только на {} ({})'.format(HOST, IP))
