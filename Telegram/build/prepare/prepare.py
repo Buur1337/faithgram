@@ -982,6 +982,11 @@ mac:
     cmake --install build
 """)
 
+# libheif 1.19.8 добавляет цель doc_doxygen в ALL, если find_package(Doxygen)
+# что-то нашёл. На windows-latest doxygen из Strawberry Perl есть, а graphviz
+# (dot.exe) нет — doxygen выходит с -1, MSB8066 и вся libheif падает. Опции
+# BUILD_DOCUMENTATION в этой версии ещё нет (появилась позже, dev её и передаёт),
+# поэтому глушим сам find_package.
 stage('libheif', """
     git clone -b v1.19.8 https://github.com/strukturag/libheif.git
     cd libheif
@@ -1007,6 +1012,7 @@ win:
         -DCMAKE_DISABLE_FIND_PACKAGE_TIFF=TRUE ^
         -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=TRUE ^
         -DCMAKE_DISABLE_FIND_PACKAGE_PNG=TRUE ^
+        -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=TRUE ^
         -DWITH_EXAMPLES=OFF
     cmake --build . --config Debug --parallel
     cmake --install . --config Debug
