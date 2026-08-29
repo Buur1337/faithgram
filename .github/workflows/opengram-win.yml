@@ -54,6 +54,18 @@ jobs:
         run: |
           DOCPATH=$TBUILD/$REPO_NAME/docs/building-win.md
           SDK="$(grep "SDK version" $DOCPATH | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+          # На базе 5.16.2 в docs указан SDK 10.0.22000.0, которого на
+          # windows-latest уже нет: прогон #6 упал на VsDevCmd с "not found or
+          # was incomplete". Если версии из docs нет — берём самую новую из
+          # установленных.
+          KITS="/c/Program Files (x86)/Windows Kits/10/include"
+          echo "установленные SDK: $(ls "$KITS" 2>/dev/null | paste -sd' ')"
+          if [ ! -d "$KITS/$SDK/um" ]; then
+            FOUND="$(ls "$KITS" 2>/dev/null | grep -E '^10\.' | sort -V | tail -1)"
+            if [ -z "$FOUND" ]; then echo "не нашёл ни одного Windows SDK"; exit 1; fi
+            echo "SDK $SDK отсутствует, берём $FOUND"
+            SDK="$FOUND"
+          fi
           echo "SDK=$SDK" >> $GITHUB_ENV
 
           sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
