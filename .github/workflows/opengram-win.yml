@@ -103,32 +103,9 @@ jobs:
           key: ${{ runner.OS }}-x64-libs-${{ env.CACHE_KEY }}
           restore-keys: ${{ runner.OS }}-x64-libs-
 
-      - name: Libraries.
-        run: |
-          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-release silent qt6
-
-      - name: Save ThirdParty cache.
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.TBUILD }}\ThirdParty
-          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
-
-      - name: Save Libraries cache.
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.LibrariesPath }}
-          key: ${{ runner.OS }}-x64-libs-${{ env.CACHE_KEY }}
-
-      - name: Free up some disk space.
-        shell: bash
-        run: find $LibrariesPath '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' ')' -type f ')' -o -empty ')' -delete
-
-      # Debug-сборка tdesktop кладёт в out\ примерно 15 ГБ .obj, и на диске C:
-      # раннера этого не хватало: прогон #3 упал на 2684-м объектнике с
-      # "error C1085 ... No space left on device". Выкидываем предустановленный
-      # хлам, который сборке не нужен (Android SDK/NDK, tool cache, СУБД).
+      # Место кончается уже на сборке библиотек (прогон #7 упал на qtbase с
+      # "No space left on device" в moc/PCH), поэтому чистим раннер ДО Libraries,
+      # а не после: Android SDK/NDK, tool cache и СУБД сборке не нужны.
       - name: Free up runner disk space.
         shell: pwsh
         run: |
@@ -166,6 +143,28 @@ jobs:
           Write-Host ("python: " + (Get-Command python -ErrorAction SilentlyContinue).Source)
           python --version
           if ($LASTEXITCODE -ne 0) { throw "python не работает после очистки" }
+
+      - name: Libraries.
+        run: |
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat skip-release silent qt6
+
+      - name: Save ThirdParty cache.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-x64-third-party-${{ env.CACHE_KEY }}
+
+      - name: Save Libraries cache.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-${{ env.CACHE_KEY }}
+
+      - name: Free up some disk space.
+        shell: bash
+        run: find $LibrariesPath '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' ')' -type f ')' -o -empty ')' -delete
 
       # Debug-конфигурация — тот же путь, которым собирает CI самого tdesktop
       # (win.bat вызван с skip-release, значит Release-варианты библиотек
