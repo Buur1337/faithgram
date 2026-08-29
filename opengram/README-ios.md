@@ -66,6 +66,16 @@ RSA-ключу.
   bazel падал на `//Telegram:BroadcastUploadExtension`. Скрипт копирует профиль
   на место и проверяет, что все семь профилей, которые требует `Telegram/BUILD`,
   действительно есть.
+- сами профили — настоящие профили Telegram, и на 11.13 они истекли
+  2025-10-29: `plisttool` роняет сборку словами «provisioning profile
+  ExpirationDate ... is in the past». `opengram/ios-refresh-profiles.py`
+  перевыпускает их на три года вперёд (не дальше 2030-10-01: столько живёт
+  `certs/SelfSigned.p12`) — раскодировать `security cms -D`, поправить даты и
+  `DeveloperCertificates`, подписать `security cms -S` фальшивым сертификатом.
+  Ровно так делает и сам Telegram в `build-system/Make/GenerateProfiles.py`,
+  поэтому self-signed подпись профиля сборку устраивает. `Entitlements` не
+  трогаем: `plisttool` сверяет их с энтайтлментами таргета. Запускать только
+  после `ImportCertificates.py` — ключ берётся из `temp.keychain`.
 
 ## Сборка
 

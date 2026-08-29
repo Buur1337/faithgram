@@ -116,6 +116,13 @@ jobs:
         working-directory: telegram-ios
         run: python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
 
+      - name: Renew fake provisioning profiles.
+        # Профили Telegram в 11.13 истекли 2025-10-29, и plisttool роняет сборку
+        # ещё на энтайтлментах. Перевыпускаем их фальшивым сертификатом — тем же
+        # способом, что build-system/Make/GenerateProfiles.py.
+        run: |
+          python3 faithgram/opengram/ios-refresh-profiles.py --root telegram-ios
+
       - name: Restore bazel cache.
         uses: actions/cache/restore@v4
         with:
