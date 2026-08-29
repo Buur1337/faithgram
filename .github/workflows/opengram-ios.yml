@@ -131,12 +131,12 @@ jobs:
           mkdir -p "$BAZEL_CACHE_DIR" "$GITHUB_WORKSPACE/artifact"
           python3 build-system/Make/Make.py \
             --cacheDir="$BAZEL_CACHE_DIR" \
+            --overrideXcodeVersion \
             build \
             --configurationPath=opengram-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
             --buildNumber="$BUILD_NUMBER" \
             --configuration=release_arm64 \
-            --overrideXcodeVersion \
             --outputBuildArtifactsPath="$GITHUB_WORKSPACE/artifact"
 
       - name: Trim bazel cache.
