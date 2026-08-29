@@ -541,14 +541,9 @@ void Instance::Private::badConfigurationError() {
 }
 
 void Instance::Private::syncHttpUnixtime() {
-	if (base::unixtime::http_valid() || _httpUnixtimeLoader) {
-		return;
-	}
-	_httpUnixtimeLoader = std::make_unique<SpecialConfigRequest>([=] {
-		InvokeQueued(_instance, [=] {
-			_httpUnixtimeLoader = nullptr;
-		});
-	}, isTestMode(), configValues().txtDomainString);
+	// Opengram: skip the HTTP unixtime sync — it reaches out to Telegram's
+	// own hosts to correct the clock, which a private server must not do.
+	return;
 }
 
 void Instance::Private::restartedByTimeout(ShiftedDcId shiftedDcId) {

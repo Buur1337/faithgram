@@ -116,14 +116,12 @@ void ConfigLoader::enumerate() {
 }
 
 void ConfigLoader::refreshSpecialLoader() {
-	if (_proxyEnabled || _instance->isKeysDestroyer()) {
-		_specialLoader.reset();
-		return;
-	}
-	if (!_specialLoader
-		|| (!_specialEnumRequest && _specialEndpoints.empty())) {
-		createSpecialLoader();
-	}
+	// Opengram: never run the special config loader. Upstream it resolves a
+	// TXT record through Google / Cloudflare DNS and decrypts it with
+	// Telegram's own key, which for a private server means both a pointless
+	// third-party lookup and a risk of injecting real Telegram endpoints.
+	_specialLoader.reset();
+	return;
 }
 
 void ConfigLoader::setPhone(const QString &phone) {
