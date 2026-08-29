@@ -112,6 +112,35 @@ jobs:
         shell: bash
         run: find $LibrariesPath '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' ')' -type f ')' -o -empty ')' -delete
 
+      # Debug-сборка tdesktop кладёт в out\ примерно 15 ГБ .obj, и на диске C:
+      # раннера этого не хватало: прогон #3 упал на 2684-м объектнике с
+      # "error C1085 ... No space left on device". Выкидываем предустановленный
+      # хлам, который сборке не нужен (Android SDK/NDK, tool cache, СУБД).
+      - name: Free up runner disk space.
+        shell: pwsh
+        run: |
+          function FreeGb { (Get-PSDrive C).Free / 1GB }
+          Write-Host ("свободно до очистки: {0:N1} ГБ" -f (FreeGb))
+          $targets = @(
+            'C:\Android',
+            'C:\hostedtoolcache',
+            'C:\Miniconda',
+            'C:\Julia',
+            'C:\Program Files\MongoDB',
+            'C:\Program Files\PostgreSQL',
+            'C:\Program Files\MySQL',
+            'C:\Program Files\Microsoft SDKs\Azure',
+            'C:\Program Files (x86)\Android'
+          )
+          foreach ($t in $targets) {
+            if (Test-Path $t) {
+              $before = FreeGb
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $t
+              Write-Host ("  {0}: +{1:N1} ГБ" -f $t, ((FreeGb) - $before))
+            }
+          }
+          Write-Host ("свободно после очистки: {0:N1} ГБ" -f (FreeGb))
+
       # Debug-конфигурация — тот же путь, которым собирает CI самого tdesktop
       # (win.bat вызван с skip-release, значит Release-варианты библиотек
       # не собраны). Клиент полностью рабочий, просто крупнее.
@@ -128,6 +157,12 @@ jobs:
           -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
 
           cmake --build ..\out --config Debug --parallel
+
+      - name: Disk space after build.
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Host ("свободно после сборки: {0:N1} ГБ" -f ((Get-PSDrive C).Free / 1GB))
 
       - name: Collect artifact.
         run: |
